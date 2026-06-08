@@ -1,5 +1,3 @@
-import json
-
 from slides.page import slide, box
 from slides.shape import text_box
 from slides.operation import insert_text

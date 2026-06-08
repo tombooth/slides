@@ -50,6 +50,8 @@ def signed_url_for(
     elif isinstance(image, str):
         blob.upload_from_filename(image)
     else:
-        raise ValueError("Unsupported image type. Must be Axes, Figure, plotly Figure, or file path.")
+        raise ValueError(
+            "Unsupported image type. Must be Axes, Figure, plotly Figure, or file path."
+        )
 
     return blob.generate_signed_url(expiration=expiration, version="v4")

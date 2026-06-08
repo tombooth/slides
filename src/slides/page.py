@@ -229,7 +229,7 @@ class PageElement(Box):
 
     def _element_properties(self, layout: Layout) -> dict:
         page_object = layout.first_parent(Page)
-        (x, y, width, height) = layout.get()
+        x, y, width, height = layout.get()
 
         return {
             "pageObjectId": page_object.object_id,

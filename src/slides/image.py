@@ -1,6 +1,4 @@
-from matplotlib.axes import Axes
-from matplotlib.figure import Figure
-from typing import Optional, Union
+from typing import Optional
 
 from .base import Layout
 from .page import PageElement

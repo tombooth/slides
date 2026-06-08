@@ -14,6 +14,16 @@ from .operation import insert_text
 from .page import box
 from .shape import text_box
 
+__all__ = [
+    "open",
+    "Presentation",
+    "Dimension",
+    "image",
+    "insert_text",
+    "box",
+    "text_box",
+]
+
 
 def open(
     url: str, credentials: Optional[Union[Credentials | str]] = None
