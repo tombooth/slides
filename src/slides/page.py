@@ -251,23 +251,33 @@ class Slide(Page):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
-    def compile(self, layout: Optional[Layout] = None) -> list[dict]:
+    def compile(
+        self,
+        layout: Optional[Layout] = None,
+        insertion_index: Optional[int] = None,
+        clear_element_ids: Optional[list[str]] = None,
+    ) -> list[dict]:
         if layout is None:
             layout = Layout(self).calculate()
         else:
             layout = layout.push(self)
 
-        if self._new:
-            requests = [{"createSlide": {"objectId": self.object_id}}]
-        else:
+        if clear_element_ids is not None:
+            # Replace in place: keep the slide (and its notes page, position and
+            # slide-level properties) and only wipe its existing page elements, then
+            # re-add the new children below. The element ids come from the live
+            # presentation, never from the incoming slide, so a changed layout still
+            # clears everything that is actually on the slide.
             requests = [
-                {
-                    "deleteObject": {
-                        "objectId": self.object_id,
-                    }
-                },
-                {"createSlide": {"objectId": self.object_id}},
+                {"deleteObject": {"objectId": element_id}}
+                for element_id in clear_element_ids
             ]
+        else:
+            # New slide: create the page, optionally at a specific position.
+            create = {"objectId": self.object_id}
+            if insertion_index is not None:
+                create["insertionIndex"] = insertion_index
+            requests = [{"createSlide": create}]
 
         return requests + [
             request

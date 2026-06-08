@@ -59,6 +59,33 @@ class Dimension:
             raise ValueError(f"Unsupported unit: {self.unit}")
 
 
+class OnConflict(str, Enum):
+    """Strategy for applying a slide whose object_id already exists in the deck."""
+
+    WARN = "warn"  # default: log a warning and leave the existing slide untouched
+    REPLACE = "replace"  # wipe the existing slide's contents and add the new content
+    ERROR = "error"  # raise SlideConflictError
+
+    @staticmethod
+    def parse(value: Optional[Union[str, "OnConflict"]]) -> "OnConflict":
+        if value is None:
+            return OnConflict.WARN
+
+        if isinstance(value, OnConflict):
+            return value
+
+        try:
+            return OnConflict(value.lower())
+        except ValueError:
+            raise ValueError(
+                f"Invalid on_conflict: {value} not in [warn, replace, error]"
+            )
+
+
+class SlideConflictError(Exception):
+    """Raised when a slide object_id already exists and on_conflict=ERROR."""
+
+
 class Type(str, Enum):
     TEXT_BOX = "TEXT_BOX"
 
