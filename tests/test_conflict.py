@@ -24,6 +24,21 @@ def _deleted_ids(requests):
     ]
 
 
+def _final_order(existing_order, requests):
+    """Replay createSlide requests over the live deck to get the resulting slide order.
+
+    Mirrors how Google applies the batch sequentially: each createSlide inserts at its
+    insertionIndex (or the end when absent). Replaced slides are kept, and the page
+    element deletes don't affect slide order, so only createSlide requests move slides.
+    """
+    deck = list(existing_order)
+    for request in requests:
+        if "createSlide" in request:
+            create = request["createSlide"]
+            deck.insert(create.get("insertionIndex", len(deck)), create["objectId"])
+    return deck
+
+
 @pytest.mark.parametrize("strategy", list(OnConflict))
 def test_no_conflict_plain_create(strategy):
     slides = (Slide(object_id="new"),)
@@ -116,3 +131,39 @@ def test_replaced_slide_is_a_valid_anchor():
 def test_insertion_index_helper_directly():
     slides = (Slide(object_id="A"), Slide(object_id="X"), Slide(object_id="B"))
     assert _insertion_index(slides, 1, ["A", "B"]) == 1
+
+
+def test_combined_replace_and_insert_keeps_order():
+    # Deck [A, B, C]; replace every existing slide in place and interleave three new
+    # slides between them. The new slides must land between their neighbours, not at the
+    # end, and the replaced slides must stay put (contents cleared, slide kept).
+    slides = (
+        Slide(object_id="A"),
+        Slide(object_id="N1"),
+        Slide(object_id="B"),
+        Slide(object_id="N2"),
+        Slide(object_id="C"),
+        Slide(object_id="N3"),
+    )
+    element_ids = {"A": ["a1"], "B": ["b1", "b2"], "C": ["c1"]}
+
+    requests = _resolve_requests(
+        slides, ["A", "B", "C"], element_ids, OnConflict.REPLACE
+    )
+
+    assert _final_order(["A", "B", "C"], requests) == ["A", "N1", "B", "N2", "C", "N3"]
+    # Every existing slide's contents are wiped, and no slide object is deleted.
+    assert _deleted_ids(requests) == ["a1", "b1", "b2", "c1"]
+
+
+def test_combined_warn_skips_still_anchor_new_slides():
+    # WARN leaves B untouched, but a skipped existing slide is still a valid anchor for
+    # new slides inserted around it.
+    slides = (Slide(object_id="N1"), Slide(object_id="B"), Slide(object_id="N2"))
+
+    requests = _resolve_requests(
+        slides, ["A", "B", "C"], {"B": ["b1"]}, OnConflict.WARN
+    )
+
+    assert _final_order(["A", "B", "C"], requests) == ["A", "N1", "B", "N2", "C"]
+    assert _deleted_ids(requests) == []  # WARN never touches the existing slide
