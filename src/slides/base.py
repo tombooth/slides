@@ -23,7 +23,7 @@ class Layout:
         raise ValueError(f"No {operation_class.__name__} found in layout")
 
     def get(self) -> tuple[float, float, float, float]:
-        (current_x, current_y, w, h) = self.parents[0].node().get_layout()
+        current_x, current_y, w, h = self.parents[0].node().get_layout()
 
         parents = [parent.node().get_layout() for parent in self.parents[1:]]
         parent_x = sum(x for x, _, _, _ in parents)

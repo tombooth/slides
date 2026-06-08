@@ -1,7 +1,6 @@
 from typing import Optional
 from uuid import uuid4
 
-from .api_types import Dimension
 from .base import Operation
 
 

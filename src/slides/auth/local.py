@@ -5,7 +5,6 @@ from cryptography.fernet import Fernet
 from google_auth_oauthlib.flow import InstalledAppFlow
 from google.oauth2.credentials import Credentials
 
-
 DEFAULT_SCOPES = [
     "https://www.googleapis.com/auth/presentations",
 ]

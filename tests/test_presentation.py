@@ -9,7 +9,7 @@ def test_width_height():
         height=Dimension(200, Unit.PT),
     )
 
-    slide = pres.begin().slide()
+    slide = pres.slide()
 
     assert slide.width == Dimension(100, Unit.PT)
     assert slide.height == Dimension(200, Unit.PT)
