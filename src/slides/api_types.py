@@ -86,6 +86,100 @@ class SlideConflictError(Exception):
     """Raised when a slide object_id already exists and on_conflict=ERROR."""
 
 
+class InsertStrategy:
+    """Where a batch's new slides are positioned in the deck.
+
+    Every strategy first respects batch-neighbour anchoring: a new slide is placed
+    immediately after the nearest preceding batch slide already in the deck, else
+    immediately before the nearest following one. The strategy only chooses the
+    *fallback* position used when a new slide has no such neighbour (which is the
+    common case when a batch is made up entirely of new slides):
+    ``APPEND`` (the default) appends at the end, ``PREPEND`` goes to the front, and
+    ``AFTER("<id>")`` goes immediately after an existing slide.
+    """
+
+    # Set below the subclass definitions.
+    APPEND: "InsertStrategy"
+    PREPEND: "InsertStrategy"
+
+    def validate(self, existing_order: list[str]) -> None:
+        """Check the strategy is applicable to the live deck order. Default: ok."""
+
+    def fallback_index(self, deck: list[str]) -> int:
+        """Index for a new slide with no batch neighbour already in ``deck``."""
+        raise NotImplementedError
+
+    def insertion_index(self, slides, k: int, deck: list[str]) -> int:
+        """Insertion index for new slide ``slides[k]`` in the simulated ``deck``.
+
+        Batch-neighbour anchoring is shared by all strategies; only the fallback
+        (when the slide has no neighbour in the deck) varies per strategy.
+        """
+        for j in range(k - 1, -1, -1):
+            if slides[j].object_id in deck:
+                return deck.index(slides[j].object_id) + 1
+        for j in range(k + 1, len(slides)):
+            if slides[j].object_id in deck:
+                return deck.index(slides[j].object_id)
+        return self.fallback_index(deck)
+
+    @staticmethod
+    def AFTER(slide_id: str) -> "InsertStrategy":
+        """Insert new slides immediately after the existing slide ``slide_id``."""
+        return _After(slide_id)
+
+    @staticmethod
+    def parse(
+        value: Optional[Union[str, "InsertStrategy"]],
+    ) -> "InsertStrategy":
+        if value is None:
+            return InsertStrategy.APPEND
+
+        if isinstance(value, InsertStrategy):
+            return value
+
+        if isinstance(value, str):
+            key = value.lower()
+            if key == "append":
+                return InsertStrategy.APPEND
+            if key == "prepend":
+                return InsertStrategy.PREPEND
+            # "after" needs a target id, so it can't be a bare string.
+
+        raise ValueError(
+            f"Invalid insert strategy: {value} not in "
+            "[append, prepend, InsertStrategy.AFTER(<id>)]"
+        )
+
+
+class _Append(InsertStrategy):
+    def fallback_index(self, deck):
+        return len(deck)
+
+
+class _Prepend(InsertStrategy):
+    def fallback_index(self, deck):
+        return 0
+
+
+class _After(InsertStrategy):
+    def __init__(self, after: str):
+        self.after = after
+
+    def validate(self, existing_order):
+        if self.after not in existing_order:
+            raise ValueError(
+                f"insert=AFTER('{self.after}') is not an existing slide in the deck"
+            )
+
+    def fallback_index(self, deck):
+        return deck.index(self.after) + 1
+
+
+InsertStrategy.APPEND = _Append()
+InsertStrategy.PREPEND = _Prepend()
+
+
 class Type(str, Enum):
     TEXT_BOX = "TEXT_BOX"
 
