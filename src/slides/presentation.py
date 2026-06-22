@@ -6,29 +6,25 @@ from google.auth import default
 from google.oauth2.credentials import Credentials
 from typing import Optional
 
-from .api_types import Dimension, OnConflict, SlideConflictError
+from .api_types import Dimension, InsertStrategy, OnConflict, SlideConflictError
 from .page import Slide
 
 _logger = logging.getLogger("slides")
 
 
-def _insertion_index(slides: tuple[Slide, ...], k: int, deck: list[str]) -> int:
+def _insertion_index(
+    slides: tuple[Slide, ...],
+    k: int,
+    deck: list[str],
+    insert: InsertStrategy = InsertStrategy.APPEND,
+) -> int:
     """Where to insert the new slide ``slides[k]`` given the current ``deck`` order.
 
-    A new slide is anchored to its neighbours in the batch list:
-    1. immediately after the nearest preceding batch slide present in the deck;
-    2. otherwise immediately before the nearest following batch slide already in the
-       deck (an existing slide);
-    3. otherwise appended at the end (preserves the previous append-at-end behaviour
-       for a lone new slide with no referenced neighbours).
+    Thin wrapper that delegates to the ``insert`` strategy; the positioning logic
+    lives on the strategy classes in ``api_types`` (``APPEND`` reproduces the
+    batch-neighbour anchoring used before strategies existed).
     """
-    for j in range(k - 1, -1, -1):
-        if slides[j].object_id in deck:
-            return deck.index(slides[j].object_id) + 1
-    for j in range(k + 1, len(slides)):
-        if slides[j].object_id in deck:
-            return deck.index(slides[j].object_id)
-    return len(deck)
+    return insert.insertion_index(slides, k, deck)
 
 
 def _resolve_requests(
@@ -36,15 +32,19 @@ def _resolve_requests(
     existing_order: list[str],
     element_ids: dict[str, list[str]],
     on_conflict: OnConflict,
+    insert: InsertStrategy = InsertStrategy.APPEND,
     logger: logging.Logger = _logger,
 ) -> list[dict]:
     """Turn the requested slides into batchUpdate requests, applying ``on_conflict``.
 
     ``existing_order`` is the ordered list of live slide object_ids and ``element_ids``
-    maps each live slide object_id to its page element object_ids. Pure and
-    network-free: it simulates the deck as it emits requests so insertion indices match
-    how Google applies batch requests sequentially.
+    maps each live slide object_id to its page element object_ids. ``insert`` decides
+    where new slides land (append/prepend/after). Pure and network-free: it simulates
+    the deck as it emits requests so insertion indices match how Google applies batch
+    requests sequentially.
     """
+    insert.validate(existing_order)
+
     deck = list(existing_order)
     existing = set(existing_order)
     requests: list[dict] = []
@@ -53,7 +53,7 @@ def _resolve_requests(
         object_id = slide.object_id
 
         if object_id not in existing:
-            index = _insertion_index(slides, k, deck)
+            index = insert.insertion_index(slides, k, deck)
             requests.extend(slide.compile(insertion_index=index))
             deck.insert(index, object_id)
         elif on_conflict is OnConflict.REPLACE:
@@ -108,16 +108,26 @@ class Presentation:
         self,
         *slides: Slide,
         credentials: Optional[Credentials] = None,
+        insert: InsertStrategy = InsertStrategy.APPEND,
         on_conflict: OnConflict = OnConflict.WARN,
     ):
         """
         Batches the changes to the presentation.
+
+        A new slide always anchors to its batch neighbours first when any are
+        already in the deck. ``insert`` only decides the fallback position for new
+        slides with no such neighbour: ``InsertStrategy.APPEND`` (default) appends
+        at the end, ``InsertStrategy.PREPEND`` puts them at the front, and
+        ``InsertStrategy.AFTER("<id>")`` puts them immediately after an existing
+        slide (raising ``ValueError`` if that id isn't in the live deck). The
+        relative order of new slides is always preserved.
 
         ``on_conflict`` decides what happens when a slide's object_id already exists in
         the live presentation: WARN (default) logs and skips it, REPLACE wipes the
         existing slide's contents in place, and ERROR raises ``SlideConflictError``.
         """
 
+        insert = InsertStrategy.parse(insert)
         on_conflict = OnConflict.parse(on_conflict)
 
         if credentials is None:
@@ -142,7 +152,9 @@ class Presentation:
             for slide in slides_live
         }
 
-        requests = _resolve_requests(slides, existing_order, element_ids, on_conflict)
+        requests = _resolve_requests(
+            slides, existing_order, element_ids, on_conflict, insert
+        )
 
         _logger.debug(json.dumps(requests))
 

@@ -5,7 +5,7 @@ from google.oauth2.credentials import Credentials
 from typing import Optional, Union
 
 from .auth.secret import from_secret
-from .api_types import Dimension
+from .api_types import Dimension, InsertStrategy, OnConflict
 from .presentation import Presentation
 
 # include DSL functions
@@ -18,6 +18,8 @@ __all__ = [
     "open",
     "Presentation",
     "Dimension",
+    "InsertStrategy",
+    "OnConflict",
     "image",
     "insert_text",
     "box",

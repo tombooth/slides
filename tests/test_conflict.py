@@ -2,7 +2,7 @@ import logging
 
 import pytest
 
-from slides.api_types import OnConflict, SlideConflictError
+from slides.api_types import InsertStrategy, OnConflict, SlideConflictError
 from slides.page import Slide
 from slides.presentation import _resolve_requests, _insertion_index
 
@@ -167,3 +167,87 @@ def test_combined_warn_skips_still_anchor_new_slides():
 
     assert _final_order(["A", "B", "C"], requests) == ["A", "N1", "B", "N2", "C"]
     assert _deleted_ids(requests) == []  # WARN never touches the existing slide
+
+
+# --- insert strategies (append / prepend / after) ---------------------------
+
+
+def test_append_default_unchanged():
+    # The default strategy reproduces the previous append-at-end behaviour.
+    slides = (Slide(object_id="X"),)
+
+    requests = _resolve_requests(slides, ["A", "B"], {}, OnConflict.WARN)
+
+    assert _create_indices(requests) == {"X": 2}
+
+
+def test_prepend_new_slides_stack_at_front():
+    slides = (Slide(object_id="X"), Slide(object_id="Y"), Slide(object_id="Z"))
+
+    requests = _resolve_requests(
+        slides, ["A", "B"], {}, OnConflict.WARN, InsertStrategy.PREPEND
+    )
+
+    # Stacked in batch order at the front of the deck.
+    assert _create_indices(requests) == {"X": 0, "Y": 1, "Z": 2}
+    assert _final_order(["A", "B"], requests) == ["X", "Y", "Z", "A", "B"]
+
+
+def test_after_inserts_following_target_id():
+    slides = (Slide(object_id="X"), Slide(object_id="Y"))
+
+    requests = _resolve_requests(
+        slides, ["A", "B", "C"], {}, OnConflict.WARN, InsertStrategy.AFTER("C")
+    )
+
+    assert _final_order(["A", "B", "C"], requests) == ["A", "B", "C", "X", "Y"]
+
+
+def test_after_keeps_batch_order_for_multiple():
+    # Inserting after a middle slide keeps the new slides in batch order.
+    slides = (Slide(object_id="X"), Slide(object_id="Y"))
+
+    requests = _resolve_requests(
+        slides, ["A", "B", "C"], {}, OnConflict.WARN, InsertStrategy.AFTER("A")
+    )
+
+    assert _create_indices(requests) == {"X": 1, "Y": 2}
+    assert _final_order(["A", "B", "C"], requests) == ["A", "X", "Y", "B", "C"]
+
+
+def test_strategy_respects_batch_neighbour_anchoring():
+    # All strategies honour batch-neighbour anchoring first: A is updated in place
+    # (REPLACE) and the new slide X anchors right after its preceding neighbour A,
+    # not at the AFTER("C") fallback. The fallback only applies without a neighbour.
+    slides = (Slide(object_id="A"), Slide(object_id="X"))
+
+    requests = _resolve_requests(
+        slides, ["A", "B", "C"], {"A": ["a1"]}, OnConflict.REPLACE,
+        InsertStrategy.AFTER("C"),
+    )
+
+    assert _deleted_ids(requests) == ["a1"]  # A's contents wiped in place
+    assert _final_order(["A", "B", "C"], requests) == ["A", "X", "B", "C"]
+
+
+def test_after_missing_target_raises():
+    slides = (Slide(object_id="X"),)
+
+    with pytest.raises(ValueError, match="Z"):
+        _resolve_requests(
+            slides, ["A", "B"], {}, OnConflict.WARN, InsertStrategy.AFTER("Z")
+        )
+
+
+def test_insert_strategy_parse():
+    assert InsertStrategy.parse(None) is InsertStrategy.APPEND
+    assert InsertStrategy.parse("append") is InsertStrategy.APPEND
+    assert InsertStrategy.parse("PREPEND") is InsertStrategy.PREPEND
+
+    after = InsertStrategy.AFTER("C")
+    assert InsertStrategy.parse(after) is after
+
+    with pytest.raises(ValueError):
+        InsertStrategy.parse("after")  # needs a target id
+    with pytest.raises(ValueError):
+        InsertStrategy.parse("nonsense")
