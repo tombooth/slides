@@ -15,6 +15,7 @@ class Shape(PageElement):
         content_alignment: Optional[str | ContentAlignment] = None,
         background_color: Optional[str | OpaqueColor] = None,
         border_color: Optional[str | OpaqueColor] = None,
+        editable: bool = False,
         **kwargs,
     ):
         super().__init__(**kwargs)
@@ -22,6 +23,14 @@ class Shape(PageElement):
         self.content_alignment = ContentAlignment.parse(content_alignment)
         self.background_color = OpaqueColor.parse(background_color)
         self.border_color = OpaqueColor.parse(border_color)
+        self.editable = editable
+
+        # An editable shape must keep the same object_id across runs so its content
+        # can be matched and preserved; require a stable key (or an explicit id).
+        if self.editable and self.key is None and not self._explicit_id:
+            raise ValueError(
+                "editable=True requires a stable key= (or an explicit object_id=)"
+            )
 
     def _style_shape(self, _: Optional[Layout] = None) -> list[dict]:
         shapeProperties = defaultdict(dict)
@@ -64,7 +73,14 @@ class Shape(PageElement):
         else:
             layout = layout.push(self)
 
-        if self._new:
+        if self.editable and self.object_id in layout.live_element_ids:
+            # The shape already exists and is flagged for human editing: leave it
+            # completely untouched so any content/styling the human entered survives.
+            return []
+
+        # A shape is created when it has no live counterpart yet — either a brand new
+        # shape, or an editable one appearing for the first time.
+        if self._new or self.editable:
             requests = [
                 {
                     "createShape": {

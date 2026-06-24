@@ -57,9 +57,17 @@ def _resolve_requests(
             requests.extend(slide.compile(insertion_index=index))
             deck.insert(index, object_id)
         elif on_conflict is OnConflict.REPLACE:
-            # Keep the slide where it is; only its contents are replaced.
+            # Keep the slide where it is; only its contents are replaced. Elements
+            # flagged editable that already exist live are preserved: they're kept
+            # out of the clear list and skipped during compile (via live_element_ids).
+            live_ids = element_ids.get(object_id, [])
+            editable = slide.editable_element_ids()
+            clear_ids = [eid for eid in live_ids if eid not in editable]
             requests.extend(
-                slide.compile(clear_element_ids=element_ids.get(object_id, []))
+                slide.compile(
+                    clear_element_ids=clear_ids,
+                    live_element_ids=set(live_ids),
+                )
             )
         elif on_conflict is OnConflict.ERROR:
             raise SlideConflictError(
