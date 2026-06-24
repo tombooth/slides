@@ -4,16 +4,26 @@ from typing import Optional
 
 class Layout:
     parents: list["Operation"]
+    live_element_ids: set[str]
 
-    def __init__(self, *parents: list["Operation"]):
+    def __init__(
+        self,
+        *parents: list["Operation"],
+        live_element_ids: Optional[set[str]] = None,
+    ):
         self.parents = parents
+        # object_ids of the page elements that already exist live on the slide;
+        # carried down the tree so elements can tell create-vs-preserve apart.
+        self.live_element_ids = live_element_ids or set()
 
     def calculate(self) -> "Layout":
         self.parents[-1].node().calculate_layout()
         return self
 
     def push(self, operation: "Operation"):
-        return Layout(operation, *self.parents)
+        return Layout(
+            operation, *self.parents, live_element_ids=self.live_element_ids
+        )
 
     # def first_parent[T](self, operation_class: type[T]) -> T:
     def first_parent(self, operation_class: type) -> any:

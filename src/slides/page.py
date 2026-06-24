@@ -1,3 +1,4 @@
+import hashlib
 from dataclasses import dataclass
 from typing import Optional, Union
 from pyyoga import YogaNode, FlexDirection, JustifyContent, Align, FlexWrap
@@ -5,6 +6,17 @@ from pyyoga import YogaNode, FlexDirection, JustifyContent, Align, FlexWrap
 from .api_types import Dimension, OpaqueColor, Unit
 from .base import Layout
 from .object import Object
+
+
+def _derive_object_id(slide_object_id: str, key: str) -> str:
+    """Deterministic, Slides-legal object_id from a slide id and a per-element key.
+
+    The key only has to be unique within the slide; namespacing it under the slide's
+    object_id keeps the result stable across runs (and across layout changes, since
+    the key is position-independent).
+    """
+    digest = hashlib.sha1(f"{slide_object_id}:{key}".encode()).hexdigest()
+    return f"ed{digest[:20]}"
 
 
 @dataclass
@@ -251,14 +263,47 @@ class Slide(Page):
     def __init__(self, **kwargs):
         super().__init__(**kwargs)
 
+    def _descendants(self):
+        """Depth-first walk over every descendant element of the slide."""
+        stack = list(self.children)
+        while stack:
+            element = stack.pop(0)
+            yield element
+            stack[:0] = list(getattr(element, "children", []))
+
+    def _assign_keyed_ids(self) -> None:
+        """Derive a stable object_id for every keyed element that wasn't given one.
+
+        Deterministic and idempotent: re-running it produces the same ids. Applies to
+        any element carrying a ``key`` (not just editable ones).
+        """
+        for element in self._descendants():
+            key = getattr(element, "key", None)
+            if key is not None and not getattr(element, "_explicit_id", False):
+                element.object_id = _derive_object_id(self.object_id, key)
+
+    def editable_element_ids(self) -> set[str]:
+        """object_ids of the slide's editable elements (after id assignment)."""
+        self._assign_keyed_ids()
+        return {
+            element.object_id
+            for element in self._descendants()
+            if getattr(element, "editable", False)
+        }
+
     def compile(
         self,
         layout: Optional[Layout] = None,
         insertion_index: Optional[int] = None,
         clear_element_ids: Optional[list[str]] = None,
+        live_element_ids: Optional[set[str]] = None,
     ) -> list[dict]:
+        self._assign_keyed_ids()
+
         if layout is None:
-            layout = Layout(self).calculate()
+            layout = Layout(
+                self, live_element_ids=live_element_ids
+            ).calculate()
         else:
             layout = layout.push(self)
 
